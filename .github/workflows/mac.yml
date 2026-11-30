@@ -8,7 +8,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: ./install.sh --yes --no-solvers
       - run: ./install.sh --yes --no-solvers # again
       - name: Tests, with KiCad

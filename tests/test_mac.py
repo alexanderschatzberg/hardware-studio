@@ -138,6 +138,17 @@ def test_without_homebrew_the_rest_still_installs(mac):
     assert "could not install Homebrew" in out and "uv sync" in log
 
 
+def test_an_hr_installer_that_fails_quietly_is_noticed(mac):
+    mac.brew()
+    (mac.bin / "hr").unlink()
+    code, out, _ = mac.install("--yes")  # the stand-in curl downloads an empty script, which succeeds
+    assert "could not install hr" in out.split("Left to do")[1]
+
+
+def test_the_installer_is_ascii():  # in UTF-8, a Mac's sh can read a letter's bytes as part of a variable's name
+    (REPO / "install.sh").read_text(encoding="ascii")
+
+
 @pytest.fixture
 def darwin(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")

@@ -288,13 +288,16 @@ step "Claude Code and hr"
 if have claude || [ -x "$HOME/.local/bin/claude" ]; then say "claude: already installed"
 elif [ "$DRY" = 1 ]; then say "would run: curl -fsSL https://claude.ai/install.sh | bash"
 else
-  tmp2=$(mktemp); curl -fsSL -o "$tmp2" https://claude.ai/install.sh && bash "$tmp2" || warn "could not install Claude Code; see https://code.claude.com/docs/en/setup"
+  tmp2=$(mktemp); curl -fsSL -o "$tmp2" https://claude.ai/install.sh && bash "$tmp2" || true
+  [ -x "$HOME/.local/bin/claude" ] || warn "could not install Claude Code; see https://code.claude.com/docs/en/setup"
   rm -f "$tmp2"
 fi
 if have hr || [ -x "$HOME/.local/bin/hr" ]; then say "hr: already installed"
 elif [ "$DRY" = 1 ]; then say "would run: curl -fsSL https://hardrev.dev/install.sh | sh"
 else
-  tmp2=$(mktemp); curl -fsSL -o "$tmp2" https://hardrev.dev/install.sh && sh "$tmp2" || warn "could not install hr; see https://hardrev.dev"
+  tmp2=$(mktemp); curl -fsSL -o "$tmp2" https://hardrev.dev/install.sh && LC_ALL=C sh "$tmp2" || true # in UTF-8, a Mac's sh reads the three dots after a variable as part of its name
+  # looked for, because a Mac's sh can report success for a script that stopped halfway
+  [ -x "$HOME/.local/bin/hr" ] || warn "could not install hr; see https://hardrev.dev"
   rm -f "$tmp2"
 fi
 
