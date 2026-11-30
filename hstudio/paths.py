@@ -13,6 +13,15 @@ MAC_KICAD = Path("/Applications/KiCad/KiCad.app/Contents")
 FLATPAK_ID = "org.kicad.KiCad"
 
 
+def extend_path():
+    """Apps started from a Mac's Dock or an editor get a bare PATH; add where the tools are."""
+    have = os.environ.get("PATH", "").split(os.pathsep)
+    extra = [str(Path.home() / ".local/bin")]
+    if sys.platform == "darwin":
+        extra += ["/opt/homebrew/bin", "/usr/local/bin"]
+    os.environ["PATH"] = os.pathsep.join([*have, *(p for p in extra if p not in have)])
+
+
 def project_root(start: Path | None = None) -> Path:
     """The repository: CLAUDE_PROJECT_DIR, else the nearest parent with a marker, else here."""
     env = os.environ.get("CLAUDE_PROJECT_DIR")
@@ -39,16 +48,16 @@ def _flatpak_kicad() -> bool:
 
 def kicad_command(tool: str) -> list[str] | None:
     """argv prefix for kicad-cli, pcbnew, kicad or python (the one that can import pcbnew)."""
-    if tool != "python" and (found := shutil.which(tool)):
-        return [found]
     mac = {
         "kicad-cli": MAC_KICAD / "MacOS/kicad-cli",
         "kicad": MAC_KICAD / "MacOS/kicad",
-        "pcbnew": MAC_KICAD / "MacOS/pcbnew",
+        "pcbnew": MAC_KICAD / "Applications/pcbnew.app/Contents/MacOS/pcbnew",
         "python": MAC_KICAD / "Frameworks/Python.framework/Versions/Current/bin/python3",
     }[tool]
     if mac.exists():
         return [str(mac)]
+    if tool != "python" and (found := shutil.which(tool)):
+        return [found]
     if tool == "python":
         for py in ("/usr/bin/python3", shutil.which("python3") or ""):
             if py and os.path.exists(py) and subprocess.run(

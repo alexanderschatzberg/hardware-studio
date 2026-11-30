@@ -28,5 +28,7 @@ RUN set -eu; cd /tmp; \
     rm -f ren.tgz fr.tgz; ls /opt/renode | head -30; find /opt/freerouting -maxdepth 4 | head -30
 RUN ln -s /opt/renode/renode /usr/local/bin/renode && \
     fr="$(find /opt/freerouting -type f -name 'freerouting*' -perm -u+x | head -1)" && [ -n "$fr" ] && ln -s "$fr" /usr/local/bin/freerouting
+# Debian 12's openEMS uses names its numpy has dropped, so every port fails without this
+RUN sed -i -E 's/\bnp\.(float|int)\b/\1/g' /usr/lib/python3/dist-packages/openEMS/ports.py
 ENV HOME=/tmp WM_PROJECT_DIR=/usr/share/openfoam
 WORKDIR /work

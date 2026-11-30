@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from . import __version__
@@ -21,6 +22,16 @@ def engine() -> str | None:
     return next((e for e in ("docker", "podman") if shutil.which(e)), None)
 
 
+def _down(eng: str) -> str:
+    if sys.platform != "darwin":
+        return f"the {eng} service is not running"
+    if eng == "podman":
+        return "podman is not running; run: podman machine start"
+    if shutil.which("colima"):
+        return "Docker is not running; run: colima start"
+    return "Docker is not running; open Docker Desktop (or OrbStack)"
+
+
 def image_ready() -> tuple[bool, str]:
     eng = engine()
     if not eng:
@@ -30,8 +41,8 @@ def image_ready() -> tuple[bool, str]:
         return True, f"{eng} {IMAGE}"
     if "permission denied" in r.stderr.lower():
         return False, "docker refuses this user; log out and in again after joining the docker group"
-    if "cannot connect" in r.stderr.lower():
-        return False, f"the {eng} service is not running"
+    if any(x in r.stderr.lower() for x in ("cannot connect", "failed to connect")):  # Docker 29 says the second
+        return False, _down(eng)
     return False, f"image {IMAGE} is not built; run: hstudio build-solvers"
 
 

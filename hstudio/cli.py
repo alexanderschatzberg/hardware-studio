@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, solvers
-from .paths import env_bin, find, kicad_command, kicad_version, project_root
+from .paths import env_bin, extend_path, find, kicad_command, kicad_version, project_root
 
 APP = Path(__file__).resolve().parent.parent
 TEMPLATES = APP / "templates"
@@ -163,6 +163,8 @@ def cmd_kicad(a):
     cmd = kicad_command("pcbnew") or die("KiCad is not installed")
     if sys.platform == "linux" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         die("no display; use headless scripts instead: hstudio pcb <script.py>")
+    if sys.platform == "darwin" and ".app/" in cmd[0]:  # through Launch Services, so that its window gets focus
+        cmd = ["open", "-a", cmd[0].split(".app/Contents/MacOS/")[0] + ".app"]
     subprocess.Popen([*cmd, str(board.resolve())], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print(f"opening {board}")
 
@@ -260,7 +262,8 @@ def doctor() -> list[tuple[str, bool, str, bool]]:
     v = kicad_version()
     rows.append(("kicad", bool(v and v[0] >= 10), ".".join(map(str, v)) if v else "not installed", True))
     py = kicad_command("python")
-    rows.append(("kicad scripting (pcbnew)", bool(py), " ".join(py) if py else "no Python can import pcbnew", False))
+    ok, d = _out([*py, "-c", "import pcbnew;print(pcbnew.Version())"], cwd="/") if py else (False, "no Python can import pcbnew")
+    rows.append(("kicad scripting (pcbnew)", ok, d, False))
     for name in ("build123d", "mujoco", "trimesh", "coacd"):
         ok, d = _out([sys.executable, "-c", f"import {name};print(getattr({name},'__version__','ok'))"])
         rows.append((name, ok, d, True))
@@ -268,7 +271,10 @@ def doctor() -> list[tuple[str, bool, str, bool]]:
     rows.append(("platformio", ok, d, True))
     import tempfile
 
-    with tempfile.TemporaryDirectory(prefix="hstudio-") as t:
+    # in the home folder, as projects are: a Mac's Docker does not always share its temporary folder
+    cache = Path.home() / ".cache/hardware-studio"
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="doctor-", dir=cache) as t:
         root = Path(t).resolve()
         for name in ("kicad", "solidcraft"):
             try:
@@ -284,9 +290,15 @@ def doctor() -> list[tuple[str, bool, str, bool]]:
         if ready:
             probes = {
                 "ngspice": ["sh", "-c", "ngspice --version | grep -o 'ngspice-[0-9]*'"], "gmsh": ["gmsh", "--version"], "calculix": ["sh", "-c", "ccx -v | grep Version"],
-                "openfoam": ["sh", "-c", "simpleFoam -help | grep -i usage"], "openems": ["python3", "-c", "import openEMS,CSXCAD;print('ok')"],
+                "openfoam": ["sh", "-c", "simpleFoam -help | grep -i usage"], "openems": ["python3", "-c", "from openEMS.openEMS import openEMS;from CSXCAD import ContinuousStructure as C;f=openEMS();c=C();f.SetCSX(c);"
+                            "[c.GetGrid().AddLine(a,[0,1,2]) for a in 'xyz'];f.AddLumpedPort(1,50,[1,1,0],[1,1,2],'z',1);print('ok')"],
                 "renode": ["sh", "-c", "HOME=/tmp renode --version"], "freerouting": ["sh", "-c", "freerouting --help 2>&1 | grep -o 'Freerouting CLI v[0-9.]*'"],
             }
+            (root / "in.txt").write_text("shared\n")
+            ok, d = _out(solvers.local_argv(["sh", "-c", "cp in.txt out.txt"], root, root))
+            back = root / "out.txt"
+            ok = ok and back.exists() and back.read_text() == "shared\n" and back.stat().st_uid == os.getuid()
+            rows.append(("solver files", ok, "shared with the container" if ok else d or "the container cannot see this folder", False))
             for name, argv in probes.items():
                 rows.append((name, *_out(solvers.local_argv(argv, root, root)), False))
     return rows
@@ -319,6 +331,7 @@ def main(argv=None):
     add("mcp", cmd_mcp, "start an MCP server (used by .mcp.json)").add_argument("server", choices=SERVERS)
     add("setup-kicad", cmd_setup_kicad, "seed KiCad's library tables and turn on its API")
     add("build-solvers", cmd_build_solvers, "build the solver image")
+    extend_path()
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] in ("run", "python", "pio") and argv[1:2] not in (["-h"], ["--help"]):
         # everything after the name belongs to the tool, options included

@@ -1,0 +1,22 @@
+# The real installer on a real Mac. GitHub's Macs cannot run virtual machines, so the solver image is not covered.
+name: mac
+on: [workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./install.sh --yes --no-solvers
+      - run: ./install.sh --yes --no-solvers # again
+      - name: Tests, with KiCad
+        run: |
+          export PATH="$HOME/.local/share/hardware-studio/bin:$HOME/.local/bin:$PATH"
+          uv sync --frozen && uv run --frozen pytest -q
+      - name: A project passes its checks
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          mkdir "$RUNNER_TEMP/p" && cd "$RUNNER_TEMP/p" && hr init && hstudio init && hstudio check
+      - run: ./install.sh --uninstall

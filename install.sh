@@ -9,6 +9,7 @@
 #   --no-solvers    skip Docker and the solver image (about 3 GB)
 #   --no-sudo       install no system packages; say what is missing instead
 #   --no-kicad-config  leave KiCad's settings alone
+#   --no-path       do not add the hstudio command to your shell's PATH (macOS)
 #   --rl            also install MuJoCo Warp for GPU reinforcement learning (NVIDIA)
 #   --dry-run       say what would happen
 #   --uninstall     remove what this script put in your home folder (not system packages)
@@ -22,7 +23,7 @@ UV_VERSION=0.13.1
 SRC=$(CDPATH="" cd -- "$(dirname -- "$0")" && pwd)
 HOME_DIR=${HSTUDIO_HOME:-$HOME/.local/share/hardware-studio}
 BIN=${HSTUDIO_BIN:-$HOME/.local/bin}
-YES=0 SOLVERS=1 SUDO=1 KICAD_CFG=1 RL=0 DRY=0 UNINSTALL=0 CLONE=
+YES=0 SOLVERS=1 SUDO=1 KICAD_CFG=1 SETPATH=1 RL=0 DRY=0 UNINSTALL=0 CLONE=
 TODO=
 
 say() { printf '%s\n' "$*"; }
@@ -33,17 +34,22 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 run() { if [ "$DRY" = 1 ]; then say "would run: $*"; else "$@"; fi; }
 
+ORIG_PATH=$PATH
+MARK='# added by hardware-studio install.sh'
+RC=${ZDOTDIR:-$HOME}/.zprofile
+
 while [ $# -gt 0 ]; do
   case "$1" in
     -y | --yes) YES=1 ;;
     --no-solvers) SOLVERS=0 ;;
     --no-sudo) SUDO=0 ;;
     --no-kicad-config) KICAD_CFG=0 ;;
+    --no-path) SETPATH=0 ;;
     --rl) RL=1 ;;
     --dry-run) DRY=1 ;;
     --uninstall) UNINSTALL=1 ;;
     --clone) [ $# -ge 2 ] || die "--clone needs a repository URL"; CLONE=$2; shift ;;
-    -h | --help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
   shift
@@ -52,7 +58,13 @@ done
 if [ "$UNINSTALL" = 1 ]; then
   [ -f "$HOME_DIR/.hardware-studio" ] || die "$HOME_DIR was not made by this script; nothing removed"
   run rm -rf "$HOME_DIR"
-  [ -L "$BIN/hstudio" ] && run rm -f "$BIN/hstudio"
+  [ ! -L "$BIN/hstudio" ] || run rm -f "$BIN/hstudio"
+  if [ -f "$RC" ] && grep -qF "$MARK" "$RC" && [ "$DRY" = 0 ]; then
+    tmp=$(mktemp)
+    grep -vF "$MARK" "$RC" >"$tmp" || true
+    cat "$tmp" >"$RC" # keeps the file's permissions, and the link if it is one
+    rm -f "$tmp"
+  fi
   say "Removed $HOME_DIR and $BIN/hstudio."
   say "Left alone: system packages, KiCad's settings, Claude Code, hr, and the solver image"
   say "(docker image ls hardware-studio/solvers)."
@@ -68,6 +80,12 @@ case "$ARCH" in x86_64 | amd64) ARCH=x86_64 ;; aarch64 | arm64) ARCH=aarch64 ;; 
 PM=none ID=""
 if [ "$OS" = Darwin ]; then
   PM=brew
+  # a terminal running under Rosetta says x86_64 on an Apple silicon Mac
+  [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ] || ARCH=aarch64
+  [ "$ARCH" = aarch64 ] || die "needs a Mac with Apple silicon; some of the tools have no Intel Mac build"
+  v=$(sw_vers -productVersion | cut -d. -f1)
+  [ "$v" -ge 13 ] || die "needs macOS 13 or newer"
+  PATH="$PATH:/opt/homebrew/bin" # a new Homebrew is not on PATH yet
 elif have pacman; then PM=pacman
 elif have apt-get; then PM=apt
 elif have dnf; then PM=dnf
@@ -90,13 +108,68 @@ agree() {
 }
 
 kicad_ok() {
-  for c in kicad-cli /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli; do
+  for c in /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli kicad-cli; do
     if have "$c"; then
       v=$("$c" version 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\..*/\1/p' | head -1)
       [ "${v:-0}" -ge 10 ] && return 0
     fi
   done
   have flatpak && flatpak info org.kicad.KiCad >/dev/null 2>&1
+}
+
+docker_up() { docker info >/dev/null 2>&1; }
+
+# Starts whichever Docker this Mac has. Leaves Docker Desktop and OrbStack to people who already use them.
+mac_docker_start() {
+  if [ "$DRY" = 1 ]; then say "would start Docker"; return 0; fi
+  docker_up && return 0
+  if have colima; then
+    if [ -f "$HOME/.colima/default/colima.yaml" ]; then colima start
+    else # its default of 2 CPUs and 2 GB is too small for CFD: half the Mac, 4 to 16 GB
+      cpu=$(($(sysctl -n hw.ncpu) / 2)) mem=$(($(sysctl -n hw.memsize) / 1073741824 / 2))
+      [ "$cpu" -ge 2 ] || cpu=2
+      [ "$mem" -ge 4 ] || mem=4
+      [ "$mem" -le 16 ] || mem=16
+      colima start --vm-type vz --mount-type virtiofs --cpu "$cpu" --memory "$mem" --disk 60
+    fi
+    return
+  fi
+  for app in OrbStack Docker; do
+    [ -d "/Applications/$app.app" ] || continue
+    say "opening $app; accept its prompts if it shows any"
+    open -a "/Applications/$app.app" || return 1
+    n=0
+    while ! docker_up; do
+      n=$((n + 1))
+      [ "$n" -le 60 ] || return 1
+      sleep 2
+    done
+    return 0
+  done
+  return 1
+}
+
+mac_docker_install() {
+  run brew install colima docker docker-buildx || return 1
+  # docker finds buildx here
+  if [ "$DRY" = 0 ] && [ ! -e "$HOME/.docker/cli-plugins/docker-buildx" ]; then
+    mkdir -p "$HOME/.docker/cli-plugins"
+    ln -sf "$(brew --prefix)/opt/docker-buildx/bin/docker-buildx" "$HOME/.docker/cli-plugins/docker-buildx"
+  fi
+}
+
+mac_kicad_install() {
+  if brew list --cask kicad >/dev/null 2>&1; then run brew upgrade --cask kicad
+  else run brew install --cask kicad; fi
+}
+
+mac_brew() {
+  have brew && return 0
+  if [ "$DRY" = 1 ]; then say "would install Homebrew"; return 0; fi
+  tmp3=$(mktemp)
+  curl -fsSL -o "$tmp3" https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh && { if [ "$YES" = 1 ]; then NONINTERACTIVE=1 /bin/bash "$tmp3"; else /bin/bash "$tmp3"; fi; } || true
+  rm -f "$tmp3"
+  have brew
 }
 
 flatpak_kicad() {
@@ -115,24 +188,36 @@ if [ "$OS" = Linux ]; then
     find /usr/lib /usr/lib64 /lib -name "$lib" 2>/dev/null | grep -q . || { need="$need opengl"; break; }
   done
 fi
-[ "$SOLVERS" = 0 ] || have docker || have podman || need="$need docker"
+if [ "$SOLVERS" = 1 ]; then
+  if [ "$OS" = Darwin ]; then # the docker command alone, left by brew, has nothing to talk to
+    have podman || { have docker && docker_up; } || have colima || [ -d /Applications/OrbStack.app ] || [ -d /Applications/Docker.app ] || need="$need docker"
+  else
+    have docker || have podman || need="$need docker"
+  fi
+fi
 if [ -z "$need" ]; then
   say "nothing to install"
 elif [ "$PM" = none ]; then
   warn "no known package manager; install these yourself:$need"
-elif [ "$PM" = brew ]; then
-  have brew || die "install Homebrew first (https://brew.sh), then run this again"
-  if agree "$need"; then
-    for p in $need; do
-      case "$p" in
-        kicad) run brew install --cask kicad || warn "could not install KiCad" ;;
-        docker) run brew install colima docker && run colima start || warn "could not set up Docker" ;;
-        *) run brew install "$p" ;;
-      esac
-    done
-  fi
 elif [ "$SUDO" = 0 ]; then
   warn "not installed (--no-sudo):$need"
+elif [ "$PM" = brew ]; then
+  what=$need
+  have brew || what="$need, and Homebrew itself"
+  if agree "$what"; then
+    if mac_brew; then
+      for p in $need; do
+        case "$p" in
+          kicad) mac_kicad_install || warn "could not install KiCad 10; get it from https://www.kicad.org/download/macos" ;;
+          docker) mac_docker_install || warn "could not install Docker" ;;
+        esac
+      done
+    else
+      warn "could not install Homebrew (https://brew.sh); install it, then run this again"
+    fi
+  else
+    warn "you chose not to install:$need"
+  fi
 elif agree "$need"; then
   case " $need " in *" curl "* ) as_root sh -c "case $PM in apt) apt-get update -qq && apt-get install -y curl ca-certificates ;; pacman) pacman -S --needed --noconfirm curl ;; dnf) dnf install -y curl ;; esac" ;; esac
   case " $need " in *" opengl "*)
@@ -224,6 +309,7 @@ else
     cp -R "$SRC/$f" "$HOME_DIR/app/$f"
   done
   extra=
+  [ "$RL" = 0 ] || [ "$OS" != Darwin ] || say "note: on a Mac, MuJoCo Warp runs on the CPU"
   [ "$RL" = 0 ] || extra="--extra rl"
   # shellcheck disable=SC2086
   (cd "$HOME_DIR/app" && UV_PYTHON_INSTALL_DIR="$HOME_DIR/python" UV_PROJECT_ENVIRONMENT="$HOME_DIR/env" \
@@ -240,9 +326,10 @@ fi
 
 if [ "$SOLVERS" = 1 ]; then
   step "Solver image: ngspice, gmsh, CalculiX, OpenFOAM, openEMS, Renode, FreeRouting"
+  if [ "$OS" = Darwin ] && ! have podman; then mac_docker_start || true; fi
   if [ "$DRY" = 1 ]; then say "would build the solver image"
-  elif have docker && ! docker info >/dev/null 2>&1 && ! have podman; then
-    warn "Docker is not usable yet (log out and in, or start it), then run: hstudio build-solvers"
+  elif have docker && ! docker_up && ! have podman; then
+    warn "Docker is not usable yet (start it; on Linux you may need to log out and in), then run: hstudio build-solvers"
   elif have docker || have podman; then
     "$BIN/hstudio" build-solvers || warn "could not build the solver image; try: hstudio build-solvers"
   fi
@@ -256,7 +343,20 @@ fi
 step "Checking"
 status=0
 if [ "$DRY" = 0 ]; then PATH="$BIN:$HOME/.local/bin:$PATH" "$BIN/hstudio" doctor || status=1; fi
-case ":$PATH:" in *":$BIN:"*) ;; *) warn "add $BIN to your PATH: export PATH=\"$BIN:\$PATH\"" ;; esac
+if [ "$OS" = Darwin ] && [ "$SETPATH" = 1 ] && [ "$DRY" = 0 ] && [ "${SHELL##*/}" = zsh ]; then
+  add=
+  case ":$ORIG_PATH:" in *":$BIN:"*) ;; *) add=$BIN: ;; esac
+  case ":$ORIG_PATH:" in *:/opt/homebrew/bin:*) ;; *) [ ! -x /opt/homebrew/bin/brew ] || add=$add/opt/homebrew/bin: ;; esac
+  if [ -n "$add" ]; then
+    if ! grep -qsF "$MARK" "$RC"; then # one line, so that --uninstall can take it out
+      [ ! -s "$RC" ] || [ -z "$(tail -c 1 "$RC")" ] || echo >>"$RC" # the file's last line may lack its newline
+      printf 'export PATH="%s$PATH" %s\n' "$add" "$MARK" >>"$RC"
+    fi
+    warn "open a new terminal before going on (PATH was set in $RC)"
+  fi
+else
+  case ":$ORIG_PATH:" in *":$BIN:"*) ;; *) warn "add $BIN to your PATH: export PATH=\"$BIN:\$PATH\"" ;; esac
+fi
 if [ -n "$TODO" ]; then printf '\nLeft to do:%s\n' "$TODO"; fi
 if [ "$status" = 0 ]; then
   say ""
