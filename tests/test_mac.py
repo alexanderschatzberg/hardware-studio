@@ -57,6 +57,8 @@ esac''')
 
     def install(self, *args, shell="/bin/zsh", **env):
         e = {"PATH": str(self.bin), "HOME": str(self.home), "SHELL": shell, "LOG": str(self.log), "HSTUDIO_ALLOW_ROOT": "1",
+             # on a real Mac, keep away from its own apps and Homebrew
+             "HSTUDIO_TEST_APPS": str(self.home / "Applications"), "HSTUDIO_TEST_BREW": str(self.home / "homebrew"),
              "HSTUDIO_HOME": str(self.home / "app"), **env}
         r = subprocess.run([*SH, str(REPO / "install.sh"), *args], env=e, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         return r.returncode, r.stdout + r.stderr, self.log.read_text()

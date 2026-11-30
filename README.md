@@ -68,10 +68,9 @@ CAD agents with a server each. KiCad gets one agent at a time.
 2026-11-30. Arch (x86_64) with everything; clean Ubuntu 24.04 and Fedora 43 containers without the solver image. Debian 13:
 everything but KiCad, whose Flatpak needs a system D-Bus that a container lacks.
 
-macOS: not yet run on a Mac. Checked from Linux instead: every locked package has an Apple silicon build and those are
-signed and complete; KiCad's paths against its 10.0.8 disk image; the installer under bash 3.2 against stand-ins for the
-Mac's commands (`tests/test_mac.py`); the solver image built and run for arm64 under emulation. The `mac` workflow runs the
-installer on a real Mac, without the solvers.
+macOS 15 on Apple silicon (GitHub's, by the `mac` workflow): the installer twice, every tool and MCP server, without the
+solvers, as those Macs cannot run virtual machines. Colima's setup is only tested against stand-ins (`tests/test_mac.py`),
+and the arm64 solver image only under emulation on Linux.
 
 Not run: the steps that install Docker, the interactive sudo prompts, a Linux desktop with KiCad open on it (live editing
 was tested under a virtual display).

@@ -34,6 +34,7 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 run() { if [ "$DRY" = 1 ]; then say "would run: $*"; else "$@"; fi; }
 
+APPS=${HSTUDIO_TEST_APPS:-/Applications} BREW=${HSTUDIO_TEST_BREW:-/opt/homebrew} # only the tests set these
 ORIG_PATH=$PATH
 MARK='# added by hardware-studio install.sh'
 RC=${ZDOTDIR:-$HOME}/.zprofile
@@ -85,7 +86,7 @@ if [ "$OS" = Darwin ]; then
   [ "$ARCH" = aarch64 ] || die "needs a Mac with Apple silicon; some of the tools have no Intel Mac build"
   v=$(sw_vers -productVersion | cut -d. -f1)
   [ "$v" -ge 13 ] || die "needs macOS 13 or newer"
-  PATH="$PATH:/opt/homebrew/bin" # a new Homebrew is not on PATH yet
+  PATH="$PATH:$BREW/bin" # a new Homebrew is not on PATH yet
 elif have pacman; then PM=pacman
 elif have apt-get; then PM=apt
 elif have dnf; then PM=dnf
@@ -108,7 +109,7 @@ agree() {
 }
 
 kicad_ok() {
-  for c in /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli kicad-cli; do
+  for c in "$APPS"/KiCad/KiCad.app/Contents/MacOS/kicad-cli kicad-cli; do
     if have "$c"; then
       v=$("$c" version 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\..*/\1/p' | head -1)
       [ "${v:-0}" -ge 10 ] && return 0
@@ -135,9 +136,9 @@ mac_docker_start() {
     return
   fi
   for app in OrbStack Docker; do
-    [ -d "/Applications/$app.app" ] || continue
+    [ -d "$APPS/$app.app" ] || continue
     say "opening $app; accept its prompts if it shows any"
-    open -a "/Applications/$app.app" || return 1
+    open -a "$APPS/$app.app" || return 1
     n=0
     while ! docker_up; do
       n=$((n + 1))
@@ -190,7 +191,7 @@ if [ "$OS" = Linux ]; then
 fi
 if [ "$SOLVERS" = 1 ]; then
   if [ "$OS" = Darwin ]; then # the docker command alone, left by brew, has nothing to talk to
-    have podman || { have docker && docker_up; } || have colima || [ -d /Applications/OrbStack.app ] || [ -d /Applications/Docker.app ] || need="$need docker"
+    have podman || { have docker && docker_up; } || have colima || [ -d "$APPS/OrbStack.app" ] || [ -d "$APPS/Docker.app" ] || need="$need docker"
   else
     have docker || have podman || need="$need docker"
   fi
@@ -349,7 +350,7 @@ if [ "$DRY" = 0 ]; then PATH="$BIN:$HOME/.local/bin:$PATH" "$BIN/hstudio" doctor
 if [ "$OS" = Darwin ] && [ "$SETPATH" = 1 ] && [ "$DRY" = 0 ] && [ "${SHELL##*/}" = zsh ]; then
   add=
   case ":$ORIG_PATH:" in *":$BIN:"*) ;; *) add=$BIN: ;; esac
-  case ":$ORIG_PATH:" in *:/opt/homebrew/bin:*) ;; *) [ ! -x /opt/homebrew/bin/brew ] || add=$add/opt/homebrew/bin: ;; esac
+  case ":$ORIG_PATH:" in *":$BREW/bin:"*) ;; *) [ ! -x "$BREW/bin/brew" ] || add=$add$BREW/bin: ;; esac
   if [ -n "$add" ]; then
     if ! grep -qsF "$MARK" "$RC"; then # one line, so that --uninstall can take it out
       [ ! -s "$RC" ] || [ -z "$(tail -c 1 "$RC")" ] || echo >>"$RC" # the file's last line may lack its newline
