@@ -1,0 +1,37 @@
+# The contract between the board, the mechanics and the firmware. Change it before changing anything
+# that depends on it; only the integrator (or the main session) edits this file. `hstudio check` enforces it.
+# Delete what you do not need. Lengths in mm, currents in mA, masses in g.
+
+# boards:                        # each board's outline, checked against the .kicad_pcb
+#   - pcb: electronics/board.kicad_pcb
+#     width: 60
+#     height: 40
+#     tolerance: 0.1
+
+# mounting_holes:                # for people and agents to agree on; not checked automatically
+#   - {x: 3, y: 3, diameter: 3.2}
+# connectors:
+#   - {name: USB-C, edge: left, y: 20, height: 3.2}
+
+power: []
+#   - rail: 3V3
+#     supply_ma: 600
+#     margin: 0.2                # keep this fraction free
+#     loads:
+#       - {name: MCU, ma: 240}
+
+pins: []
+#   - {device: U1, pin: 21, signal: I2C_SDA}
+
+assembly: []                     # STEP exports in their assembled positions; checked for interference
+#   - {name: case, step: mechanical/case.step, density_g_cm3: 1.27}
+#   - {name: board, step: electronics/board.step, at: [3, 3, 5], rotate: [0, 0, 0], mass_g: 18}
+# allow_overlap: [[case, insert]]   # pairs meant to overlap (press fits, heat-set inserts)
+# interference_mm3: 0.5
+
+# mass: {max_g: 250, extra_g: 40}   # extra_g: screws, wires, battery
+
+# mujoco:
+#   - {model: sim/arm.xml, seconds: 2}
+# solver_checks:                 # run in the solver image; exit code 0 passes
+#   - {name: regulator, dir: sim, run: [bash, check_regulator.sh]}

@@ -1,0 +1,47 @@
+[project]
+name = "hardware-studio"
+version = "0.1.0"
+description = "One-command local toolchain for building hardware with Claude Code and hardrev"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  # MCP servers
+  "kicad-mcp-pro==4.21.6",
+  "solidcraft==0.52.0",
+  # geometry and simulation
+  "build123d==0.13.0",
+  "trimesh==5.2.2",
+  "manifold3d",
+  "python-fcl; sys_platform == 'linux' or sys_platform == 'darwin'",
+  "coacd==1.0.14",
+  "mujoco==4.0.1",
+  "meshio",
+  "numpy",
+  "scipy",
+  # firmware (PlatformIO shells out to pip)
+  "platformio==6.2.0",
+  "pip",
+  # the hstudio command
+  "pyyaml",
+]
+
+[project.optional-dependencies]
+rl = ["mujoco-warp==4.0.1", "gymnasium"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[project.scripts]
+hstudio = "hstudio.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hstudio"]
+
+[tool.uv]
+environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
+# Do not pick up packages published in the last week, except pins chosen on purpose above.
+exclude-newer = "2026-11-23T00:00:00Z"
+exclude-newer-package = { solidcraft = "2026-11-30T00:00:00Z" }
