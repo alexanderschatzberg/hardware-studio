@@ -6,7 +6,7 @@ mechanics in SolidCraft, firmware in PlatformIO, and simulation, on projects ver
 ## New machine
 
 ```sh
-./install.sh                     # asks before using sudo; about 20 minutes and 10 GB, mostly KiCad and the solvers
+curl -fsSL https://hardrev.dev/studio.sh | sh    # asks before using sudo; about 20 minutes and 10 GB, mostly KiCad and the solvers
 hr login
 hr config set --global user.name "Your Name" && hr config set --global user.email you@example.com
 hstudio clone <repo-url> && cd <repo>
@@ -20,7 +20,10 @@ After a restart, run `colima start` before using the solvers.
 `hstudio clone` is `hr clone` followed by `hstudio init`. Commit what `init` adds and collaborators get it with the clone.
 In an existing project run `hstudio init`; it keeps your files and replaces only its own section of `CLAUDE.md`.
 
-Run `./install.sh` again to update or repair, `--help` for options, `--uninstall` to remove it.
+Options go after `sh -s --`, as in `curl -fsSL https://hardrev.dev/studio.sh | sh -s -- --no-solvers`: run it again to
+update or repair, `--help` for options, `--uninstall` to remove it. `studio.sh` installs the version of this repository
+that hardrev.dev pins (`apps/web/hardware-studio.json` in hardrev), after checking its SHA-256. From a checkout,
+`./install.sh` takes the same options and installs that checkout instead.
 
 ## What you get
 
